@@ -6,7 +6,10 @@ A small food-delivery platform with three parts:
 2. **Remote MCP server** at `/mcp` (Streamable HTTP, bearer token per user) with 8 tools.
 3. **Genie**: a chat agent web page that talks to the MCP server, streams its answer, shows every tool call, and keeps a live cart.
 
-Live URL: `TODO: paste your deployed URL here`
+Live URL: https://twiggy-genie-yz9g.onrender.com
+
+- Chat page: `/`  |  MCP endpoint: `/mcp`  |  Token endpoint: `POST /api/eval/token`  |  Health: `/api/health`
+- It runs on a free Render instance with a Neon Postgres database. **A free instance goes to sleep when nobody uses it, so the first request after a quiet period can take about a minute.** Open `/api/health` once to wake it before testing.
 
 ## Try it in 1 minute
 
