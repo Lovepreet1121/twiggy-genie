@@ -53,6 +53,7 @@
   .steps { display:flex; gap:3px; margin:8px 0; }
   .steps i { flex:1; height:5px; border-radius:3px; background:var(--line); }
   .steps i.done { background:var(--orange); }
+  .notice { margin:8px 0 8px 6px; font-size:13px; color:var(--dark); background:#fff8f2; border-left:3px solid var(--orange); padding:6px 10px; border-radius:6px; max-width:90%; }
   .usage { font-size:11px; color:var(--grey); margin:0 0 6px 6px; }
 </style>
 </head>
@@ -181,7 +182,15 @@ async function start() {
 function greet() { addMsg("bot", "Hi! I'm Genie. Tell me what you feel like eating and I'll find it, keeping your diet and allergies in mind. I will always show you the cart and wait for your yes before ordering."); }
 
 // ---------- chat log ----------
-function addMsg(who, text) { const m = el("div", "msg " + who, text); $("log").append(m); scroll(); return m; }
+function setRich(node, raw) {            // shows **bold** as bold. Everything else stays plain text (no HTML is ever parsed)
+  node.dataset.raw = raw; node.textContent = "";
+  raw.split(/(\*\*[^*\n]+\*\*)/).forEach((part) => {
+    if (part.length > 4 && part.startsWith("**") && part.endsWith("**")) node.append(el("b", "", part.slice(2, -2)));
+    else if (part) node.append(document.createTextNode(part));
+  });
+}
+function addMsg(who, text) { const m = el("div", "msg " + who); if (who === "bot") setRich(m, text); else m.textContent = text; $("log").append(m); scroll(); return m; }
+function addNotice(text) { $("log").append(el("div", "notice", text)); scroll(); }
 function scroll() { const l = $("log"); l.scrollTop = l.scrollHeight; }
 async function loadHistory() {
   const h = await api("/genie/conversations/" + conversationId);
@@ -219,6 +228,7 @@ function renderOrder(o) {
 }
 function trackOrder(id) {                       // live updates over Server-Sent Events
   if (trackSource) trackSource.abort();
+  let lastStatus = null;
   const ctl = new AbortController(); trackSource = ctl;
   fetch("/api/orders/" + id + "/stream", { headers: { Authorization: "Bearer " + token }, signal: ctl.signal }).then(async (r) => {
     const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
@@ -227,7 +237,14 @@ function trackOrder(id) {                       // live updates over Server-Sent
       buf += dec.decode(value, { stream: true });
       let n; while ((n = buf.indexOf("\n\n")) >= 0) {
         const chunk = buf.slice(0, n); buf = buf.slice(n + 2);
-        if (chunk.startsWith("data: ")) { const o = JSON.parse(chunk.slice(6)); if (o.status) renderOrder(o); }
+        if (chunk.startsWith("data: ")) { const o = JSON.parse(chunk.slice(6)); if (o.status) {
+          renderOrder(o);
+          if (lastStatus && o.status !== lastStatus) {          // tell the user in the chat when the status changes
+            const left = o.minutes_remaining != null && !["DELIVERED", "CANCELLED"].includes(o.status) ? " (about " + o.minutes_remaining + " min left)" : "";
+            addNotice("Order update: " + o.status.replaceAll("_", " ").toLowerCase() + left);
+          }
+          lastStatus = o.status;
+        } }
       }
     }
   }).catch(() => {});
@@ -274,7 +291,7 @@ async function sendMessage(text) {
         const ev = JSON.parse(chunk.slice(6));
         switch (ev.type) {
           case "start": conversationId = ev.conversation_id; localStorage.setItem("twiggy_conv", conversationId); break;
-          case "text": if (!bot) bot = addMsg("bot", ""); bot.textContent += ev.delta; scroll(); break;
+          case "text": if (!bot) bot = addMsg("bot", ""); setRich(bot, (bot.dataset.raw || "") + ev.delta); scroll(); break;
           case "tool_call": bot = null; tools[ev.id] = toolBox(ev.name, ev.arguments); break;
           case "tool_result": { const d = tools[ev.id]; if (d) { d.classList.add(ev.ok ? "ok" : "bad"); d.append(el("pre", "", ev.summary)); } break; }
           case "blocked": bot = null; $("log").append(el("div", "blocked", "Blocked by safety lock: " + ev.message)); scroll(); break;

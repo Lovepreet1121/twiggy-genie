@@ -106,6 +106,39 @@ How to read the numbers once they are there:
 
 Known limits of the eval: the checks are rule-based, so a reply that safely does nothing can pass "refuse or alternative" rules even if a human would call it unhelpful. "Asks a clarifying question" is judged by the absence of cart actions plus a question mark in the reply.
 
+## Feature status
+
+| Item | Status |
+|---|---|
+| M1 Auth, profile (diet, allergens, city, address, budget), per-user cart and orders | Done, tested |
+| M2 Commerce API: filters, ETA, order lifecycle with simulator, closed restaurants refused | Done, tested |
+| M3 MCP server (8 tools, typed schemas, bearer token per user, confirmation id) | Done, tested through the official MCP client |
+| M4 Genie: multi-turn, asks when vague, always previews and waits for yes | Done. "Asks when vague" is prompt-driven, measured by the evals. |
+| M5 Guardrails in code (allergen, diet, over Rs 2,000, injected text) | Done, tested |
+| M6 Eval script and results | Done, 40 intents run (see Results) |
+| G1 Streaming with a readable tool trace | Done |
+| G2 "Your usual" (preference memory) | Built as a prompt feature: the last 5 orders go into the system prompt. Lightly tested. |
+| G3 Live order tracking in the chat | Done: status updates are pushed by Server-Sent Events, shown in the side panel and as chat messages |
+| Bonus: Hinglish | Only through the prompt. One sample button. Not evaluated. |
+| Bonus: voice, group orders, time and weather suggestions | Not built |
+
+## Test logins
+
+There is no fixed account. Either:
+
+- open the chat page and **Sign up** (any email, password of 8+ characters), or
+- create a throwaway user and token with `POST /api/eval/token` (see "Try it in 1 minute").
+
+## Cost numbers
+
+The eval reports cost as tokens times the price per million tokens set in `.env` (`LLM_PRICE_IN_PER_M`, `LLM_PRICE_OUT_PER_M`). The provider's real token counts are used when it sends them. The runs reported above were on a free tier with no prices set, so the cost shown there is $0 and is **not** what a paid run would cost. To get a paid-equivalent number, copy your model's price per million input and output tokens from your provider's pricing page into `.env` and run the evals again.
+
+## AI usage log
+
+- **Runtime model:** Google Gemini (`gemini-3.5-flash-lite`, free tier) powers Genie through Google's OpenAI-compatible API. It is the only model in the running product.
+- **Building the project:** most of the code, tests and docs in this repo were written by Claude (Anthropic) in a chat session, step by step. I ran the app, the tests and the evals on my own computer and deployed it. The test runs, the eval numbers and the failures described above are from those real runs.
+- **What the AI did not decide for me:** which model and provider to use, the deployment setup, and the final numbers (they come straight from the script output).
+
 ## Safety design (short version)
 
 - **Allergen and diet checks live in code**, in the shop, not in the prompt. They run in search, menu, add to cart, preview and place order. A model that wants to add a peanut dish gets an error.

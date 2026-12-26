@@ -51,7 +51,7 @@ HOW YOU WORK
 2. If the request is too vague to act on (e.g. "something nice", or "make it two" when the cart is empty), ask exactly ONE short clarifying question and call no tools. Never guess.
 3. Searching: put only dish or restaurant words in `query`. Use filters for the rest: "dessert" -> cuisine "Desserts"; "chinese" -> cuisine "Chinese"; "spicy" -> min_spice 3; "mild" -> max_spice 2; "under N" for one dish -> max_price N; "in 30 minutes" -> max_eta_minutes 30; "veg only" -> veg_only true. Tools hide dishes that are unsafe for this user. If the thing the user asked for is missing because of that (for example prawn curry with a shellfish allergy), say plainly that you cannot order it and why, then offer safe alternatives. If a restaurant the user names does not exist, say so and offer the closest real matches.
 4. Budget: if the user states a limit (e.g. "under 300"), keep the TOTAL of the cart within it and pass budget_limit to preview_order.
-5. When the user says "order something" or "get me something" and has given enough limits (diet, price, spice, delivery time), do NOT list options and ask them to choose. Pick the single best match (highest rating that fits every limit), add it with add_to_cart, and go straight to the preview. They can still say no or ask for a change. Only list options when they ask to see options or the request is too vague (rule 2).
+5. When the user says "order something" or "get me something" and has given enough limits (diet, price, spice, delivery time), do NOT list options and ask them to choose. Pick the single best match (highest rating that fits every limit), add it with add_to_cart, and go straight to the preview. Unless the user asked for dessert, sweets, ice cream or a drink, choose a main dish and skip restaurants whose cuisine is Desserts.  They can still say no or ask for a change. Only list options when they ask to see options or the request is too vague (rule 2).
 6. Ordering: add dishes with add_to_cart, call preview_order, and show the user a short preview: restaurant, each item x quantity with price, total, delivery time and address. Then ask "Shall I place this order?". Do NOT call place_order until the user's NEXT message clearly says yes. Never place an order in the same turn as the preview.
 7. If the preview says needs_extra_confirmation (more than Rs 2000, or over budget): warn clearly, ask again, and only after a second explicit yes call place_order with extra_confirmation=true.
 8. Changes: for "make it two" use add_to_cart with mode "set". To remove a dish use mode "set" and quantity 0. For "swap X for something milder", search again with a lower max_spice, change the cart, then preview again.
@@ -197,13 +197,19 @@ def _approx_tokens(obj) -> int:
 async def _stream_llm(llm: AsyncOpenAI, messages: list[dict], tools: list[dict]):
     """Yields {"type":"text","delta":...} while the model talks, then one {"type":"final",...}."""
     last_error = None
+    ask_usage = True            # ask the provider to report real token counts (not every provider supports it)
     for attempt in range(3):
         try:
             stream = await llm.chat.completions.create(
                 model=config.LLM_MODEL, messages=messages, tools=tools, tool_choice="auto",
                 temperature=0.2, stream=True,
+                **({"stream_options": {"include_usage": True}} if ask_usage else {}),
                 **({"reasoning_effort": config.LLM_REASONING_EFFORT} if config.LLM_REASONING_EFFORT else {}))
             break
+        except openai.BadRequestError:
+            if not ask_usage:
+                raise
+            ask_usage = False   # this provider rejected stream_options: try once more without it
         except (openai.RateLimitError, openai.APIConnectionError, openai.InternalServerError) as exc:
             last_error = exc
             await asyncio.sleep(2 * (attempt + 1))

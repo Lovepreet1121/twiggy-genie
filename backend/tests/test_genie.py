@@ -92,6 +92,37 @@ def orders(base, headers):
     return httpx2.get(base + "/api/orders", headers=headers).json()["orders"]
 
 
+def test_thought_signature_is_sent_back(server, fake):
+    """Gemini 3 needs the 'thought signature' it sent with a tool call to come back with the next request."""
+    h = make_user(server, diet="veg", city="Pune")
+    fake.requests.clear()
+    fake.script = [{"calls": [{"name": "view_cart", "args": {}}], "signature": "SIG123"}, {"text": "Your cart is empty."}]
+    chat(server, h, "what is in my cart")
+    assistant = [m for m in fake.requests[1]["messages"] if m["role"] == "assistant"][0]
+    assert assistant["tool_calls"][0]["extra_content"] == {"google": {"thought_signature": "SIG123"}}
+
+
+def test_error_messages_are_readable():
+    import httpx2, openai
+    from app.genie import explain_error
+    req = httpx2.Request("POST", "http://x")
+    err = openai.RateLimitError("quota", response=httpx2.Response(429, request=req), body=None)
+    msg = explain_error(ExceptionGroup("unhandled errors in a TaskGroup", [err]))
+    assert "too many requests" in msg and "ExceptionGroup" not in msg
+    bad = openai.NotFoundError("no such model", response=httpx2.Response(404, request=req), body=None)
+    assert "model name" in explain_error(ExceptionGroup("x", [bad]))
+
+
+def test_real_token_counts_are_used(server, fake):
+    """When the provider reports usage, the done event carries the real numbers (not an estimate)."""
+    h = make_user(server, diet="veg", city="Pune")
+    fake.script = [{"calls": [{"name": "view_cart", "args": {}}]}, {"text": "Your cart is empty."}]
+    done = chat(server, h, "what is in my cart")[-1]
+    assert done["type"] == "done" and fake.usage_asked
+    assert done["usage"]["prompt"] == 22 and done["usage"]["completion"] == 14      # 2 model calls x (11, 7)
+    assert done["usage"]["estimated"] is False
+
+
 def test_yes_detection():
     for yes in ["yes", "Yes please", "yeah go ahead", "ok", "place it", "haan kar do", "Confirm"]:
         assert is_affirmative(yes), yes

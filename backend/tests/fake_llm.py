@@ -43,12 +43,13 @@ class FakeLLM:
             body = await request.json()
             self.requests.append(body)
             step = self.script.pop(0) if self.script else {"text": "(script finished)"}
-            return StreamingResponse(self._stream(step, body["messages"]), media_type="text/event-stream")
+            self.usage_asked = bool((body.get("stream_options") or {}).get("include_usage"))
+            return StreamingResponse(self._stream(step, body["messages"], self.usage_asked), media_type="text/event-stream")
 
         self._server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="error"))
         self._thread = threading.Thread(target=self._server.run, daemon=True)
 
-    def _stream(self, step, messages):
+    def _stream(self, step, messages, usage=False):
         yield _chunk({"role": "assistant", "content": ""})
         for word in (step.get("text") or "").split(" "):
             if word:
@@ -57,12 +58,18 @@ class FakeLLM:
             args = json.dumps(call.get("args", {}))
             args = args.replace("$confirmation_id", _latest(messages, "confirmation_id"))
             args = args.replace("$order_id", _latest(messages, "order_id"))
-            yield _chunk({"tool_calls": [{"index": i, "id": f"call_{i}_{len(self.requests)}", "type": "function",
-                                          "function": {"name": call["name"], "arguments": ""}}]})
+            first = {"index": i, "id": f"call_{i}_{len(self.requests)}", "type": "function",
+                     "function": {"name": call["name"], "arguments": ""}}
+            if step.get("signature"):
+                first["extra_content"] = {"google": {"thought_signature": step["signature"]}}
+            yield _chunk({"tool_calls": [first]})
             half = len(args) // 2     # send the arguments in two pieces, like a real model does
             for piece in (args[:half], args[half:]):
                 yield _chunk({"tool_calls": [{"index": i, "function": {"arguments": piece}}]})
         yield _chunk({}, "tool_calls" if step.get("calls") else "stop")
+        if usage:
+            yield "data: " + json.dumps({"id": "fake", "object": "chat.completion.chunk", "created": 0, "model": "fake", "choices": [],
+                                         "usage": {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18}}) + "\n\n"
         yield "data: [DONE]\n\n"
 
     def start(self):
