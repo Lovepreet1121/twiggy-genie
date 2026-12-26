@@ -139,7 +139,8 @@ The eval reports cost as tokens times the price per million tokens set in `.env`
 
 - **Runtime model:** Google Gemini (`gemini-3.5-flash-lite`, free tier) powers Genie through Google's OpenAI-compatible API. It is the only model in the running product.
 - **Building the project:** most of the code, tests and docs in this repo were written by Claude (Anthropic) in a chat session, step by step. I ran the app, the tests and the evals on my own computer and deployed it. The test runs, the eval numbers and the failures described above are from those real runs.
-- **What the AI did not decide for me:** which model and provider to use, the deployment setup, and the final numbers (they come straight from the script output).
+- **What I did myself:** I created the Gemini API key, the GitHub repo, the Neon database and the Render service, and I put the keys in place. I ran every test and eval, pushed every change, and sent Claude the real errors and screenshots when something broke (for example the Gemini 503, the first Genie error, and the failing eval intents). The eval numbers in this README are copied from the script output, not written by the AI.
+- **Not done:** the bonus items (voice, Hinglish, group orders, time and weather suggestions) are not built.
 
 ## Safety design (short version)
 
