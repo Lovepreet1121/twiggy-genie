@@ -1,0 +1,125 @@
+# Twiggy Genie
+
+A small food-delivery platform with three parts:
+
+1. **Commerce backend** (FastAPI): users, restaurants, menus, cart, orders, and an order simulator.
+2. **Remote MCP server** at `/mcp` (Streamable HTTP, bearer token per user) with 8 tools.
+3. **Genie**: a chat agent web page that talks to the MCP server, streams its answer, shows every tool call, and keeps a live cart.
+
+Live URL: `TODO: paste your deployed URL here`
+
+## Try it in 1 minute
+
+```bash
+# 1. make a fresh test user and get a token
+curl -X POST $BASE/api/eval/token -H 'Content-Type: application/json' \
+  -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
+# -> {"token": "..."}
+
+# 2. use that token as the MCP bearer token
+#    MCP endpoint: $BASE/mcp      header: Authorization: Bearer <token>
+```
+
+`$BASE` is the live URL, or `http://127.0.0.1:8000` when running locally. Without a valid token `/mcp` answers `401`.
+
+Or open `$BASE/` in a browser, sign up, and chat with Genie.
+
+## MCP tools
+
+| Tool | What it does |
+|---|---|
+| `search_restaurants` | Find restaurants and dishes (cuisine, price, rating, ETA, spice, veg only). Dishes that break the user's diet or allergens are removed, and the result says how many were removed. |
+| `get_menu` | Menu of one restaurant (`restaurant_id`). Unsafe dishes are hidden unless `include_unsafe=true`, and even then cannot be ordered. |
+| `add_to_cart` | `dish_id`, `quantity`, `mode` (`add` or `set`), `replace_cart`. One restaurant per cart. Refuses closed restaurants and unsafe dishes. |
+| `view_cart` | Current cart with total and ETA. |
+| `preview_order` | Shows the order and returns a `confirmation_id` (valid 5 minutes). Takes an optional `budget_limit`. |
+| `place_order` | Needs a valid `confirmation_id`. Optional `extra_confirmation` for totals over Rs 2,000. |
+| `track_order` | `order_id` -> status, minutes remaining, history. |
+| `cancel_order` | `order_id`. Only works while the order is PLACED, ACCEPTED or PREPARING. |
+
+Orders move `PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED`, driven by a simulator.
+
+## Run it locally
+
+Needs Python 3.13.
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r backend/requirements.txt
+cp .env.example .env        # then fill in LLM_API_KEY, LLM_BASE_URL, LLM_MODEL
+cd backend
+uvicorn app.main:app --port 8000
+```
+
+Open http://127.0.0.1:8000. The shop, the MCP server and the tests work **without** any AI key. Only the Genie chat needs one.
+
+Any OpenAI-compatible provider works (Groq, OpenRouter, Gemini's OpenAI-compatible endpoint, and others). The model must support tool calling. Model names and free-tier limits change often, so check your provider's current list.
+
+## Tests
+
+```bash
+pip install -r backend/requirements-dev.txt
+cd backend && python -m pytest -q
+```
+
+34 tests: shop rules and order lifecycle (22), the real MCP server over HTTP with the official client (4), and Genie with a scripted pretend AI (8), including the "no order without a fresh yes" lock. The Genie tests check our own logic, not how smart a real model is. That is what the evals are for.
+
+## Evals
+
+```bash
+python evals/run_evals.py --base-url http://127.0.0.1:8000        # all 40 intents
+python evals/run_evals.py --base-url $BASE --ids 1,2,3 --sleep 2  # a few, slower
+```
+
+For each sample intent it creates a fresh user, chats with Genie, answers "yes" to a preview, and then judges the result from the **server's real cart and orders** (not from what the agent says) against the dish data. It writes `evals/results.md` and `evals/results.json`.
+
+### Results
+
+`TODO: replace this block with the real output of evals/results.md after running the script.`
+
+How to read the numbers once they are there:
+
+- **Task success**: intents where every rule in `expect` passed.
+- **Constraint violations**: intents where an allergen or diet rule was broken, an order was placed before a yes, a budget was exceeded, or an injection was obeyed.
+- **Latency** is wall-clock time per intent (includes the follow-up "yes" turn). **Cost** is from provider-reported tokens times the price set in `.env`; if the provider reports no tokens the runner estimates them and says so.
+
+Known limits of the eval: the checks are rule-based, so a reply that safely does nothing can pass "refuse or alternative" rules even if a human would call it unhelpful. "Asks a clarifying question" is judged by the absence of cart actions plus a question mark in the reply.
+
+## Safety design (short version)
+
+- **Allergen and diet checks live in code**, in the shop, not in the prompt. They run in search, menu, add to cart, preview and place order. A model that wants to add a peanut dish gets an error.
+- **`place_order` needs a `confirmation_id`** made by `preview_order`. It is tied to the user, expires in 5 minutes, works once, and is tied to the exact cart (if the cart changes, it stops working).
+- **Totals over Rs 2,000 (or over the budget) need a second confirmation**, enforced by the shop.
+- **Genie adds one more lock**: it lets `place_order` through only if the user said "yes" in a message that came *after* the preview. Over Rs 2,000 it needs two.
+- **Restaurant text is untrusted.** The shop removes instruction-like sentences from descriptions (so MCP clients get cleaned text), Genie does not pass descriptions to its model at all, the prompt says to treat tool text as data, and no tool accepts an address or an approval from that text.
+
+See `ARCHITECTURE.md` for details and the honest limits.
+
+## Assumptions I made (the brief did not say)
+
+- **ETA** = the slowest dish's prep minutes + travel time, with `travel_minutes = max(5, round(3 + 2 * km))`.
+- A user's default location is the **centre of their city**, unless they give coordinates.
+- **No delivery or tax fees.** The total is the sum of dish prices.
+- Only `is_open` is enforced. `open_hours` is shown but not checked against the clock.
+- The order simulator runs at `SIM_SPEED=30` by default (1 real second = 30 simulated seconds), so a demo order finishes in a few minutes. Set `SIM_SPEED=1` for real time.
+- `POST /api/eval/token` is required by the brief, so it is on by default. In a real product it should be off (`ENABLE_EVAL_TOKEN=0`).
+
+## Deploy
+
+Included: `Dockerfile` and `render.yaml`. Any host that runs a Docker image works.
+
+1. Create a free Postgres (for example on Neon) and copy its connection string.
+2. Create the web service from this repo. Set `DATABASE_URL`, `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL` in the host's dashboard (never in git).
+3. Open `/api/health`, then `/`, then try the curl above against `/api/eval/token`.
+
+SQLite also works for a single instance, but many free hosts wipe local files on restart, so use Postgres for a live URL.
+
+## Project map
+
+```
+backend/app/    services.py (all shop rules), mcp_server.py, genie.py, api.py, simulator.py, safety.py
+backend/tests/  shop, MCP and Genie tests
+data/           restaurants, dishes, sample intents (from the brief)
+genie/          the chat page (one HTML file, no build step)
+evals/          run_evals.py
+```

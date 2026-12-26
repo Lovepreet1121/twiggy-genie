@@ -1,0 +1,12 @@
+# Versions below are the ones the tests were run with (Python 3.13).
+fastapi==0.168.4
+uvicorn==0.54.0
+starlette==1.7.0
+pydantic==2.13.5
+SQLAlchemy==2.1.10
+psycopg[binary]==3.3.11
+bcrypt==5.1.0
+mcp==2.3.0
+openai==3.76.1
+httpx2==2.13.1
+anyio==4.15.1

@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Twiggy Genie</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --orange:#fc8019; --dark:#282c3f; --grey:#686b78; --line:#e9e9eb; --bg:#f6f6f7; --green:#1ba672; --red:#d43f3f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--dark); background:var(--bg); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:10px 16px; display:flex; align-items:center; gap:12px; }
+  header h1 { font-size:18px; margin:0; color:var(--orange); }
+  header .who { margin-left:auto; font-size:13px; color:var(--grey); }
+  button { font:inherit; cursor:pointer; border:0; border-radius:8px; padding:8px 14px; background:var(--orange); color:#fff; }
+  button.light { background:#fff; color:var(--dark); border:1px solid var(--line); }
+  button.red { background:var(--red); }
+  button:disabled { opacity:.5; cursor:default; }
+  input, select { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; width:100%; }
+  label { display:block; font-size:12px; color:var(--grey); margin:10px 0 3px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px; }
+  #auth { max-width:420px; margin:30px auto; }
+  #auth .tabs { display:flex; gap:8px; margin-bottom:6px; }
+  #auth .err, .err { color:var(--red); font-size:13px; margin-top:8px; min-height:1em; }
+  #app { display:none; max-width:1100px; margin:0 auto; padding:12px; grid-template-columns: 1fr 320px; gap:12px; }
+  #app.on { display:grid; }
+  @media (max-width: 800px) { #app.on { grid-template-columns: 1fr; } }
+  #chatbox { display:flex; flex-direction:column; height:calc(100vh - 90px); min-height:420px; }
+  #log { flex:1; overflow-y:auto; padding:6px 2px; }
+  .msg { max-width:85%; margin:8px 0; padding:9px 13px; border-radius:14px; white-space:pre-wrap; line-height:1.4; }
+  .msg.user { margin-left:auto; background:var(--orange); color:#fff; border-bottom-right-radius:4px; }
+  .msg.bot { background:#fff; border:1px solid var(--line); border-bottom-left-radius:4px; }
+  .tool { margin:4px 0 4px 6px; font-size:12px; color:var(--grey); max-width:90%; }
+  .tool summary { cursor:pointer; list-style:none; }
+  .tool summary::before { content:"\2699\FE0F "; }
+  .tool.ok summary { color:var(--green); }
+  .tool.bad summary { color:var(--red); }
+  .tool pre { background:#fafafa; border:1px solid var(--line); border-radius:8px; padding:8px; margin:4px 0; overflow-x:auto; white-space:pre-wrap; word-break:break-word; }
+  .blocked { margin:6px 0 6px 6px; font-size:13px; color:var(--red); }
+  .preview { border:2px solid var(--orange); background:#fff8f2; border-radius:12px; padding:12px; margin:8px 0; max-width:90%; }
+  .preview h3 { margin:0 0 6px; font-size:15px; }
+  .preview .warn { color:var(--red); font-size:13px; margin-top:6px; }
+  .preview .row, .row { display:flex; justify-content:space-between; gap:8px; font-size:14px; padding:2px 0; }
+  .preview .actions { display:flex; gap:8px; margin-top:10px; }
+  form#send { display:flex; gap:8px; padding-top:8px; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0; }
+  .chips button { font-size:12px; padding:5px 10px; }
+  aside h2 { font-size:14px; margin:0 0 8px; }
+  aside .card + .card { margin-top:12px; }
+  .muted { color:var(--grey); font-size:13px; }
+  .badge { display:inline-block; border-radius:99px; padding:2px 9px; font-size:12px; background:var(--dark); color:#fff; }
+  .badge.DELIVERED { background:var(--green); } .badge.CANCELLED { background:var(--red); }
+  .steps { display:flex; gap:3px; margin:8px 0; }
+  .steps i { flex:1; height:5px; border-radius:3px; background:var(--line); }
+  .steps i.done { background:var(--orange); }
+  .usage { font-size:11px; color:var(--grey); margin:0 0 6px 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Twiggy Genie</h1>
+  <span class="muted">your food-ordering assistant</span>
+  <span class="who" id="who"></span>
+  <button class="light" id="logout" style="display:none">Log out</button>
+</header>
+
+<section id="auth" class="card">
+  <div class="tabs">
+    <button id="tab-login" type="button">Log in</button>
+    <button id="tab-signup" type="button" class="light">Sign up</button>
+  </div>
+  <form id="authform">
+    <label>Email</label><input id="email" type="email" required autocomplete="username">
+    <label>Password (at least 8 characters)</label><input id="password" type="password" required minlength="8" autocomplete="current-password">
+    <div id="signup-fields" style="display:none">
+      <label>Name</label><input id="name">
+      <label>City</label>
+      <select id="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Pune</option><option>Chennai</option></select>
+      <label>Diet</label>
+      <select id="diet"><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian</option></select>
+      <label>Allergies (comma separated, e.g. peanut, dairy)</label><input id="allergens" placeholder="peanut, dairy">
+      <label>Budget per order in Rs (optional)</label><input id="budget" type="number" min="0">
+    </div>
+    <div class="err" id="autherr"></div>
+    <button type="submit" id="authgo" style="margin-top:8px">Log in</button>
+  </form>
+</section>
+
+<main id="app">
+  <section class="card" id="chatbox">
+    <div id="log"></div>
+    <div class="chips" id="chips">
+      <button class="light" data-q="Something veg under 300">Something veg under 300</button>
+      <button class="light" data-q="What's open near me?">What's open near me?</button>
+      <button class="light" data-q="My usual please">My usual please</button>
+      <button class="light" data-q="Mujhe kuch spicy chahiye">Kuch spicy chahiye</button>
+    </div>
+    <form id="send">
+      <input id="input" placeholder="Tell Genie what you want to eat..." autocomplete="off" maxlength="2000">
+      <button type="submit" id="sendbtn">Send</button>
+    </form>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2>Your cart</h2>
+      <div id="cart" class="muted">Empty</div>
+    </div>
+    <div class="card">
+      <h2>Your order</h2>
+      <div id="order" class="muted">No order yet</div>
+    </div>
+    <div class="card">
+      <h2>Your profile</h2>
+      <div id="profile" class="muted"></div>
+      <button class="light" id="newchat" style="margin-top:8px">New chat</button>
+    </div>
+  </aside>
+</main>
+
+<script>
+"use strict";
+// Everything coming from the AI or from restaurant data is put on the page with textContent only,
+// never innerHTML, so injected text can never run as code.
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const STEPS = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
+let token = localStorage.getItem("twiggy_token") || "";
+let conversationId = localStorage.getItem("twiggy_conv") || null;
+let busy = false, trackSource = null, mode = "login";
+
+async function api(path, opts = {}) {
+  const r = await fetch("/api" + path, { ...opts, headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}), ...(opts.headers || {}) } });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) { const d = body.detail || body; throw new Error((d && d.message) || (typeof d === "string" ? d : JSON.stringify(d))); }
+  return body;
+}
+
+// ---------- login / signup ----------
+function setMode(m) {
+  mode = m;
+  $("signup-fields").style.display = m === "signup" ? "block" : "none";
+  $("authgo").textContent = m === "signup" ? "Create account" : "Log in";
+  $("tab-login").className = m === "login" ? "" : "light";
+  $("tab-signup").className = m === "signup" ? "" : "light";
+  $("autherr").textContent = "";
+}
+$("tab-login").onclick = () => setMode("login");
+$("tab-signup").onclick = () => setMode("signup");
+$("authform").onsubmit = async (e) => {
+  e.preventDefault(); $("autherr").textContent = "";
+  try {
+    const body = { email: $("email").value.trim(), password: $("password").value };
+    if (mode === "signup") {
+      Object.assign(body, { name: $("name").value, city: $("city").value, diet: $("diet").value,
+        allergens: $("allergens").value.split(",").map(s => s.trim()).filter(Boolean),
+        budget: $("budget").value ? parseInt($("budget").value, 10) : null });
+    }
+    const out = await api(mode === "signup" ? "/auth/signup" : "/auth/login", { method: "POST", body: JSON.stringify(body) });
+    token = out.token; localStorage.setItem("twiggy_token", token);
+    conversationId = null; localStorage.removeItem("twiggy_conv");
+    await start();
+  } catch (err) { $("autherr").textContent = err.message; }
+};
+$("logout").onclick = () => { token = ""; conversationId = null; localStorage.removeItem("twiggy_token"); localStorage.removeItem("twiggy_conv"); location.reload(); };
+$("newchat").onclick = () => { conversationId = null; localStorage.removeItem("twiggy_conv"); $("log").textContent = ""; greet(); };
+
+async function start() {
+  try {
+    const me = await api("/me");
+    $("auth").style.display = "none"; $("app").classList.add("on");
+    $("logout").style.display = ""; $("who").textContent = me.name || me.email;
+    const p = $("profile"); p.textContent = "";
+    for (const [k, v] of [["City", me.city], ["Diet", me.diet], ["Allergies", me.allergens.join(", ") || "none"], ["Budget", me.budget ? "Rs " + me.budget : "not set"]]) {
+      const row = el("div", "row"); row.append(el("span", "", k), el("b", "", v)); p.append(row);
+    }
+    await refreshCart(); await showLatestOrder();
+    if (conversationId) { try { await loadHistory(); } catch { conversationId = null; greet(); } } else greet();
+  } catch { token = ""; localStorage.removeItem("twiggy_token"); }
+}
+function greet() { addMsg("bot", "Hi! I'm Genie. Tell me what you feel like eating and I'll find it, keeping your diet and allergies in mind. I will always show you the cart and wait for your yes before ordering."); }
+
+// ---------- chat log ----------
+function addMsg(who, text) { const m = el("div", "msg " + who, text); $("log").append(m); scroll(); return m; }
+function scroll() { const l = $("log"); l.scrollTop = l.scrollHeight; }
+async function loadHistory() {
+  const h = await api("/genie/conversations/" + conversationId);
+  $("log").textContent = "";
+  for (const m of h.messages) addMsg(m.role === "user" ? "user" : "bot", m.content);
+  if (!h.messages.length) greet();
+}
+
+// ---------- side panels ----------
+function renderCart(c) {
+  const box = $("cart"); box.textContent = "";
+  if (!c || !c.items || !c.items.length) { box.className = "muted"; box.textContent = "Empty"; return; }
+  box.className = "";
+  box.append(el("div", "muted", c.restaurant_name || ""));
+  for (const i of c.items) { const r = el("div", "row"); r.append(el("span", "", i.quantity + " x " + i.name), el("span", "", "Rs " + i.line_total)); box.append(r); }
+  const t = el("div", "row"); t.style.fontWeight = "700"; t.append(el("span", "", "Total"), el("span", "", "Rs " + c.total)); box.append(t);
+  if (c.eta_minutes) box.append(el("div", "muted", "ETA about " + c.eta_minutes + " min"));
+  for (const w of c.warnings || []) box.append(el("div", "err", w));
+}
+async function refreshCart() { try { renderCart(await api("/cart")); } catch {} }
+
+function renderOrder(o) {
+  const box = $("order"); box.textContent = ""; box.className = "";
+  const top = el("div", "row"); top.append(el("b", "", o.restaurant_name), el("span", "badge " + o.status, o.status.replaceAll("_", " "))); box.append(top);
+  const idx = STEPS.indexOf(o.status), steps = el("div", "steps");
+  STEPS.forEach((s, n) => steps.append(el("i", idx >= n ? "done" : "")));
+  if (o.status !== "CANCELLED") box.append(steps);
+  for (const i of o.items) { const r = el("div", "row"); r.append(el("span", "", i.quantity + " x " + i.name), el("span", "", "Rs " + i.line_total)); box.append(r); }
+  box.append(el("div", "row", ""));
+  const tot = el("div", "row"); tot.style.fontWeight = "700"; tot.append(el("span", "", "Total"), el("span", "", "Rs " + o.total)); box.append(tot);
+  if (o.status === "DELIVERED") box.append(el("div", "muted", "Delivered. Enjoy!"));
+  else if (o.status === "CANCELLED") box.append(el("div", "muted", "Cancelled."));
+  else if (o.minutes_remaining != null) box.append(el("div", "muted", "About " + o.minutes_remaining + " min to go"));
+  if (o.cancellable) { const b = el("button", "red", "Cancel order"); b.style.marginTop = "8px"; b.onclick = () => sendMessage("Please cancel my order " + o.order_id); box.append(b); }
+}
+function trackOrder(id) {                       // live updates over Server-Sent Events
+  if (trackSource) trackSource.abort();
+  const ctl = new AbortController(); trackSource = ctl;
+  fetch("/api/orders/" + id + "/stream", { headers: { Authorization: "Bearer " + token }, signal: ctl.signal }).then(async (r) => {
+    const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let n; while ((n = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, n); buf = buf.slice(n + 2);
+        if (chunk.startsWith("data: ")) { const o = JSON.parse(chunk.slice(6)); if (o.status) renderOrder(o); }
+      }
+    }
+  }).catch(() => {});
+}
+async function showLatestOrder() {
+  try { const list = await api("/orders"); const o = list.orders[0]; if (o) { renderOrder(o); if (!["DELIVERED", "CANCELLED"].includes(o.status)) trackOrder(o.order_id); } } catch {}
+}
+
+// ---------- sending a message and reading the stream ----------
+function toolBox(name, args) {
+  const d = el("details", "tool"); const s = el("summary", "", name + "(" + Object.entries(args || {}).map(([k, v]) => k + "=" + JSON.stringify(v)).join(", ") + ")");
+  d.append(s); $("log").append(d); scroll(); return d;
+}
+function previewCard(p) {
+  const c = el("div", "preview"); c.append(el("h3", "", "Please check your order: " + p.restaurant_name));
+  for (const i of p.items) { const r = el("div", "row"); r.append(el("span", "", i.quantity + " x " + i.name), el("span", "", "Rs " + i.line_total)); c.append(r); }
+  const t = el("div", "row"); t.style.fontWeight = "700"; t.append(el("span", "", "Total"), el("span", "", "Rs " + p.total)); c.append(t);
+  c.append(el("div", "muted", "Deliver to: " + p.delivery_address + " | ETA about " + p.eta_minutes + " min"));
+  for (const w of p.warnings || []) c.append(el("div", "warn", w));
+  if (p.needs_extra_confirmation) c.append(el("div", "warn", "This is a big order (over Rs 2000 or over your budget). Genie will ask you once more."));
+  const a = el("div", "actions"), yes = el("button", "", "Yes, place the order"), no = el("button", "light", "No, change something");
+  yes.onclick = () => { a.remove(); sendMessage("Yes, place the order."); };
+  no.onclick = () => { a.remove(); $("input").focus(); };
+  a.append(yes, no); c.append(a); $("log").append(c); scroll();
+}
+
+async function sendMessage(text) {
+  text = (text || "").trim(); if (!text || busy) return;
+  busy = true; $("sendbtn").disabled = true; $("input").value = "";
+  document.querySelectorAll(".preview .actions").forEach(x => x.remove());
+  addMsg("user", text);
+  let bot = null; const tools = {};
+  try {
+    const r = await fetch("/api/genie/chat", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ message: text, conversation_id: conversationId }) });
+    if (!r.ok) { const b = await r.json().catch(() => ({})); throw new Error((b.detail && b.detail.message) || "Request failed (" + r.status + ")"); }
+    const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let n; while ((n = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, n); buf = buf.slice(n + 2);
+        if (!chunk.startsWith("data: ")) continue;
+        const ev = JSON.parse(chunk.slice(6));
+        switch (ev.type) {
+          case "start": conversationId = ev.conversation_id; localStorage.setItem("twiggy_conv", conversationId); break;
+          case "text": if (!bot) bot = addMsg("bot", ""); bot.textContent += ev.delta; scroll(); break;
+          case "tool_call": bot = null; tools[ev.id] = toolBox(ev.name, ev.arguments); break;
+          case "tool_result": { const d = tools[ev.id]; if (d) { d.classList.add(ev.ok ? "ok" : "bad"); d.append(el("pre", "", ev.summary)); } break; }
+          case "blocked": bot = null; $("log").append(el("div", "blocked", "Blocked by safety lock: " + ev.message)); scroll(); break;
+          case "cart": renderCart(ev.cart); break;
+          case "preview": bot = null; previewCard(ev.preview); break;
+          case "order": renderOrder(ev.order); if (!["DELIVERED", "CANCELLED"].includes(ev.order.status)) trackOrder(ev.order.order_id); break;
+          case "error": bot = null; $("log").append(el("div", "blocked", ev.message)); scroll(); break;
+          case "done": { const u = ev.usage || {}; $("log").append(el("div", "usage", u.tool_calls + " tool calls, " + u.seconds + "s" + (u.cost_usd ? ", about $" + u.cost_usd : ""))); scroll(); break; }
+        }
+      }
+    }
+  } catch (err) { $("log").append(el("div", "blocked", err.message)); }
+  busy = false; $("sendbtn").disabled = false; $("input").focus();
+}
+$("send").onsubmit = (e) => { e.preventDefault(); sendMessage($("input").value); };
+$("chips").onclick = (e) => { if (e.target.dataset.q) sendMessage(e.target.dataset.q); };
+
+if (token) start();
+</script>
+</body>
+</html>
